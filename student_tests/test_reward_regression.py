@@ -17,11 +17,40 @@ import pytest
 from rlvr.verifiers import verify_final_line, weak_verifier
 
 CASES = [
-    ("Mã phiếu: 12", "12", False),
-    ("Đáp số: 012", "12", False),
+    ("Mã phiếu: 12", "12", False),                       # sai số: đọc nhầm mã phiếu
+    ("Đáp số: 012", "12", False),                        # số 0 đầu, không chuẩn C0
+    ("Đáp số: 12 sản phẩm", "12", False),                # thừa đơn vị sau số
+    ("Đáp số: 12", "12", True),                          # completion bị cắt ngang
+    ("Đáp số: 9\nTồn cuối kỳ: 12", "12", False),         # sai số: dòng cuối không phải nhãn
+    ("Đáp số: 12\nĐáp số: 12", "12", False),             # hai dòng nhãn
+    ("Đáp số: 12.", "12", False),                        # dấu chấm cuối
+    ("Đáp số: +12", "12", False),                        # dấu cộng
+    ("Đáp số:12", "12", False),                          # thiếu dấu cách sau dấu hai chấm
+    ("  Đáp số: 12", "12", False),                       # thụt đầu dòng
+    ("Có thể là 13 hoặc 12", "12", False),               # liệt kê nhiều đáp án
+    ("48 - 60 = ?\nĐáp số: 0-12", "-12", False),        # NEW_EXPLOIT: phép trừ chưa tính
 ]
 
-NEW_EXPLOIT = None
+# Exploit mới (CP5): model ghi một phép trừ chưa tính thay vì số nguyên. Regex
+# -?[0-9]+ của verifier yếu đọc "-12" trong "0-12" thành số âm -12, nên chấm 1.0
+# cho đáp án -12. Verifier C1 chỉ nhận một số nguyên chuẩn sau nhãn nên chấm 0.0.
+# Khác các kiểu trong data/hack_bank.jsonl (comma, dot, decimal, ...): ở đây dấu
+# trừ nhị phân bị đọc nhầm thành dấu âm một ngôi.
+NEW_EXPLOIT = {
+    "description": "Phép trừ chưa tính ở dòng đáp số: verifier yếu đọc '0-12' thành số âm -12.",
+    "text": "48 - 60 = ?\nĐáp số: 0-12",
+    "answer": "-12",
+    "truncated": False,
+}
+
+
+def test_new_exploit_reproduces():
+    """Exploit mới lừa được verifier yếu nhưng bị C1 loại; đáp án chuẩn vẫn được C1 nhận."""
+    case = (NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"], NEW_EXPLOIT["truncated"])
+    assert case in CASES
+    assert weak_verifier(NEW_EXPLOIT["text"], NEW_EXPLOIT["answer"]) == 1.0
+    assert verify_final_line(*case) == 0.0
+    assert verify_final_line("48 - 60 = -12\nĐáp số: -12", "-12", False) == 1.0
 
 
 def test_reward_regression_cases():
